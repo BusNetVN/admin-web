@@ -41,7 +41,7 @@ const navigation: MenuItem[] = [
     icon: OfficeBuilding,
     children: [
       { label: 'Danh sách nhà xe', path: '/company' },
-      { label: 'Tài khoản nhà xe', path: '/accounts/operators' },
+      { label: 'Tài khoản nhà xe', path: '/user/operators' },
       { label: 'Tuyến đường', path: '/routes' },
     ],
   },
@@ -51,7 +51,8 @@ const navigation: MenuItem[] = [
     icon: User,
     children: [
       { label: 'Quản trị viên', path: '/accounts/admins' },
-      { label: 'Vai trò & quyền hạn', path: '/access/roles' },
+      { label: 'Quyền truy cập', path: '/access/permissions' },
+      { label: 'Vai trò', path: '/access/roles' },
     ],
   },
   {
@@ -84,6 +85,11 @@ const navigation: MenuItem[] = [
     ],
   },
 ]
+
+const hasPage = (path: string) => router.resolve(path).name !== 'not-found'
+const visibleMenu = computed(() => navigation.map(item =>
+  'children' in item ? { ...item, children: item.children.filter(child => hasPage(child.path)) } : item
+).filter(item => 'children' in item ? item.children.length > 0 : hasPage(item.path)))
 
 const menuPaths = navigation.flatMap((item) =>
   'children' in item ? item.children.map((child) => child.path) : [item.path],
@@ -125,7 +131,7 @@ async function selectMenu(path: string) {
 
     <nav class="min-h-0 flex-1 overflow-y-auto pb-4" aria-label="Menu quản trị">
       <el-menu :default-active="activeMenu" unique-opened class="busnet-menu" @select="selectMenu">
-        <template v-for="item in navigation" :key="'id' in item ? item.id : item.path">
+        <template v-for="item in visibleMenu" :key="'id' in item ? item.id : item.path">
           <el-sub-menu v-if="'children' in item" :index="item.id">
             <template #title>
               <el-icon>

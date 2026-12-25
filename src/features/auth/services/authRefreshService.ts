@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { apiBaseURL } from '../../../lib/apiBase'
+import { unwrapResponse } from '../../../lib/apiResponse'
 import { parseRefreshResponse } from '../utils/authResponseParser'
 import { applyRefresh, clearSession, readSession } from '../stores/authSession'
 
@@ -21,7 +22,7 @@ async function requestRefresh(): Promise<void> {
         headers: { 'Content-Type': 'application/json' },
       },
     )
-    const next = parseRefreshResponse(response.data)
+    const next = parseRefreshResponse(unwrapResponse(response).data)
     if (!next.access_token || !next.refresh_token || !next.expires_at) {
       throw new Error('Phản hồi làm mới phiên không hợp lệ.')
     }

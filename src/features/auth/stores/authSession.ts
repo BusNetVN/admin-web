@@ -21,6 +21,7 @@ function loadSession(): LoginResponse | null {
   if (!raw) return null
   try {
     const parsed: unknown = JSON.parse(raw)
+
     return isLoginResponse(parsed) ? parsed : null
   } catch {
     return null

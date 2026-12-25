@@ -2,6 +2,7 @@ import axios, { type InternalAxiosRequestConfig } from 'axios'
 import { accessTokenExpiresSoon, readSession } from '../features/auth/stores/authSession'
 import { refreshAccessToken } from '../features/auth/services/authRefreshService'
 import { apiBaseURL } from './apiBase'
+import { unwrapResponse, type ApiResponse } from './apiResponse'
 
 const http = axios.create({
   baseURL: apiBaseURL,
@@ -46,13 +47,15 @@ http.interceptors.request.use(async (config) => {
   return config
 })
 
+http.interceptors.response.use(unwrapResponse)
 http.interceptors.response.use(
-  (response) => response,
+  undefined,
   async (error: unknown) => {
-    if (!axios.isAxiosError(error)) return Promise.reject(error)
+    if (!axios.isAxiosError<ApiResponse<unknown>>(error)) return Promise.reject(error)
 
     const config = error.config as RetryConfig | undefined
-    if (error.response?.status !== 401 || !config || config._retry || isAnonymousAuthRequest(config.url)) {
+    const unauthorized = error.response?.status === 401 || error.response?.data?.status === 401
+    if (!unauthorized || !config || config._retry || isAnonymousAuthRequest(config.url)) {
       return Promise.reject(error)
     }
 

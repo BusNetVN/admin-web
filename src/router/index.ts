@@ -4,6 +4,7 @@ import AdminLayout from '../layouts/AdminLayout.vue'
 import NotFoundView from '../views/NotFoundView.vue'
 import { readSession } from '../features/auth/stores/authSession'
 
+
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
@@ -34,19 +35,34 @@ const router = createRouter({
         {
           path: 'accounts/admins',
           name: 'account-admins',
-          component: () => import('../features/accounts/views/AdminAccountsView.vue'),
+          component: () => import('../features/user/views/AdminUsersView.vue'),
         },
         {
-          path: 'accounts/operators',
-          name: 'account-operators',
-          component: () => import('../features/accounts/views/OperatorAccountsView.vue'),
+          path: 'user/operators',
+          name: 'user-operators',
+          component: () => import('../features/user/views/OperatorUsersView.vue'),
+        },
+        {
+          path: 'access/permissions',
+          name: 'access-permissions',
+          component: () => import('../features/permission/views/PermissionListView.vue'),
+        },
+        {
+          path: 'features',
+          name: 'features',
+          component: () => import('../features/feature/views/FeatureListView.vue'),
         },
         {
           path: 'access/roles',
           name: 'access-roles',
-          component: () => import('../features/accounts/views/RolesView.vue'),
+          component: () => import('../features/role/views/RoleListView.vue'),
         },
       ],
+    },
+    {
+      path: '/403',
+      name: 'forbidden',
+      component: () => import('../views/ForbiddenView.vue'),
     },
     {
       path: '/:pathMatch(.*)*',
@@ -62,7 +78,8 @@ router.beforeEach((to) => {
     return authenticated ? { name: 'dashboard' } : true
   }
   if (to.name === 'not-found') return true
-  return authenticated ? true : { name: 'login' }
+  if (!authenticated) return { name: 'login' }
+  return true
 })
 
 export default router

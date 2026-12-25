@@ -5,5 +5,5 @@ export interface ProblemDetails {
   status?: number
   trace_id?: string
   message?: string // dự phòng nếu có endpoint trả kiểu cũ
-  error?: string
+  instance?: string
 }

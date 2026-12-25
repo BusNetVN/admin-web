@@ -1,42 +1,89 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import type { FormInstance, FormRules } from 'element-plus'
+import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
+import { apiErrorMessage } from '../../../lib/apiResponse'
 
-export interface Company {
-  name: string
-  code: string
-  representative: string
-  phone: string
-  province: string
-  buses: number
-  plan: string
-  status: string
+import { createCompany, updateCompany } from '../services/companyService'
+import type { CompanyRequest } from '../types/companyRequest.type'
+import type { CompanyResponse } from '../types/companyResponse.type'
+
+type TextKey = Exclude<keyof CompanyRequest, 'organization_type' | 'is_active'>
+
+interface TextField {
+  prop: TextKey
+  label: string
+  max: number
+  required?: boolean
+  full?: boolean
+  textarea?: boolean
 }
 
 const props = defineProps<{
   modelValue: boolean
   mode: 'create' | 'edit' | 'view'
-  company: Company | null
+  company: CompanyResponse | null
 }>()
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
-  save: [company: Company]
+  saved: [company: CompanyResponse]
 }>()
 
+// Độ dài tối đa lấy theo [MaxLength] của entity
+const sections: { title: string; fields: TextField[] }[] = [
+  {
+    title: 'Thông tin đăng ký',
+    fields: [
+      { prop: 'code', label: 'Mã nhà xe', max: 32, required: true },
+      { prop: 'display_name', label: 'Tên hiển thị', max: 255, required: true },
+      { prop: 'legal_name', label: 'Tên pháp lý', max: 255, required: true, full: true },
+      { prop: 'tax_code', label: 'Mã số thuế', max: 20 },
+      { prop: 'registered_address', label: 'Địa chỉ đăng ký', max: 500, full: true, textarea: true },
+    ],
+  },
+  {
+    title: 'Người đại diện',
+    fields: [
+      { prop: 'representative_name', label: 'Họ và tên', max: 150 },
+      { prop: 'representative_title', label: 'Chức danh', max: 100 },
+    ],
+  },
+  {
+    title: 'Thông tin liên hệ',
+    fields: [
+      { prop: 'contact_phone', label: 'Số điện thoại', max: 30 },
+      { prop: 'contact_email', label: 'Email', max: 254 },
+      { prop: 'contact_address', label: 'Địa chỉ liên hệ', max: 500, full: true, textarea: true },
+    ],
+  },
+]
+
+const organizationTypes = [
+  { label: 'Doanh nghiệp', value: 'enterprise' },
+  { label: 'Hộ kinh doanh', value: 'household_business' },
+  { label: 'Hợp tác xã', value: 'cooperative' },
+]
+
 const formRef = ref<FormInstance>()
-const form = reactive<Company>(createEmptyCompany())
-const rules: FormRules<Company> = {
-  name: [{ required: true, message: 'Vui lòng nhập tên nhà xe', trigger: 'blur' }],
-  code: [{ required: true, message: 'Vui lòng nhập mã nhà xe', trigger: 'blur' }],
-  representative: [{ required: true, message: 'Vui lòng nhập người đại diện', trigger: 'blur' }],
-  phone: [
-    { required: true, message: 'Vui lòng nhập số điện thoại', trigger: 'blur' },
-    { pattern: /^[0-9+\s().-]{9,16}$/, message: 'Số điện thoại không hợp lệ', trigger: 'blur' },
-  ],
-  province: [{ required: true, message: 'Vui lòng nhập tỉnh/thành phố', trigger: 'blur' }],
-  buses: [{ type: 'number', min: 0, message: 'Số xe không được nhỏ hơn 0', trigger: 'change' }],
+const submitting = ref(false)
+const form = reactive<CompanyRequest>(toPayload(null))
+const isView = computed(() => props.mode === 'view')
+
+const rules: FormRules<CompanyRequest> = {}
+for (const { fields } of sections) {
+  for (const { prop, label, max, required } of fields) {
+    rules[prop] = [
+      ...(required
+        ? [{ required: true, whitespace: true, message: `Vui lòng nhập ${label.toLowerCase()}`, trigger: 'blur' }]
+        : []),
+      { max, message: `${label} tối đa ${max} ký tự`, trigger: 'blur' },
+    ]
+  }
 }
+rules.contact_email = [
+  { type: 'email', message: 'Email không hợp lệ', trigger: 'blur' },
+  { max: 254, message: 'Email tối đa 254 ký tự', trigger: 'blur' },
+]
 
 const title = computed(() => ({
   create: 'Thêm nhà xe',
@@ -48,23 +95,51 @@ watch(
   () => [props.modelValue, props.company, props.mode] as const,
   ([visible, company]) => {
     if (!visible) return
-    Object.assign(form, company ? { ...company } : createEmptyCompany())
+    Object.assign(form, toPayload(company))
     formRef.value?.clearValidate()
   },
   { immediate: true },
 )
 
-function createEmptyCompany(): Company {
+// Chỉ lấy các trường được phép sửa, không kéo theo id, uuid, created_at...
+function toPayload(company: CompanyResponse | null): CompanyRequest {
   return {
-    name: '',
-    code: '',
-    representative: '',
-    phone: '',
-    province: '',
-    buses: 0,
-    plan: 'Standard',
-    status: 'Chờ kích hoạt',
+    code: company?.code ?? '',
+    legal_name: company?.legal_name ?? '',
+    display_name: company?.display_name ?? '',
+    organization_type: company?.organization_type ?? null,
+    tax_code: company?.tax_code ?? '',
+    registered_address: company?.registered_address ?? '',
+    representative_name: company?.representative_name ?? '',
+    representative_title: company?.representative_title ?? '',
+    contact_phone: company?.contact_phone ?? '',
+    contact_email: company?.contact_email ?? '',
+    contact_address: company?.contact_address ?? '',
+    is_active: company?.is_active ?? false,
   }
+}
+
+// Cắt khoảng trắng, chuyển chuỗi rỗng thành null cho các trường nullable
+function normalize(): CompanyRequest {
+  const clean = (value: string | null) => value?.trim() || null
+  return {
+    code: form.code.trim(),
+    legal_name: form.legal_name.trim(),
+    display_name: form.display_name.trim(),
+    organization_type: form.organization_type || null,
+    tax_code: clean(form.tax_code),
+    registered_address: clean(form.registered_address),
+    representative_name: clean(form.representative_name),
+    representative_title: clean(form.representative_title),
+    contact_phone: clean(form.contact_phone),
+    contact_email: clean(form.contact_email),
+    contact_address: clean(form.contact_address),
+    is_active: form.is_active,
+  }
+}
+
+function formatDate(value: string | null | undefined) {
+  return value ? new Date(value).toLocaleString('vi-VN') : '—'
 }
 
 function close() {
@@ -72,69 +147,111 @@ function close() {
 }
 
 async function submit() {
-  if (props.mode === 'view') {
+  if (submitting.value) return
+  if (isView.value) {
     close()
     return
   }
 
-  const valid = await formRef.value?.validate().catch(() => false)
-  if (!valid) return
+  submitting.value = true
+  try {
+    const valid = await formRef.value?.validate().catch(() => false)
+    if (!valid) return
 
-  emit('save', { ...form })
-  close()
+    const company = normalize()
+    let saved: CompanyResponse
+    if (props.mode === 'edit') {
+      const uuid = props.company?.uuid
+      if (!uuid) {
+        ElMessage.error('Không thể cập nhật nhà xe chưa có UUID trên hệ thống.')
+        return
+      }
+      saved = await updateCompany(uuid, company)
+    } else {
+      saved = await createCompany(company)
+    }
+    emit('saved', saved)
+    close()
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, 'Không thể lưu nhà xe. Vui lòng thử lại.'))
+  } finally {
+    submitting.value = false
+  }
 }
+
+// Mã nhà xe luôn là chữ thường, kể cả khi gõ, dán hoặc nạp dữ liệu cũ
+watch(
+  () => form.code,
+  (code) => {
+    form.code = code.toLowerCase()
+  },
+)
 </script>
 
 <template>
   <el-dialog
     :model-value="modelValue"
     :title="title"
-    width="min(680px, calc(100vw - 32px))"
+    width="min(720px, calc(100vw - 32px))"
+    top="5vh"
+    :close-on-click-modal="!submitting"
+    :close-on-press-escape="!submitting"
+    :show-close="!submitting"
     destroy-on-close
     @update:model-value="emit('update:modelValue', $event)"
     @closed="formRef?.clearValidate()"
   >
-    <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent="submit">
-      <div class="grid gap-x-5 sm:grid-cols-2">
-        <el-form-item label="Tên nhà xe" prop="name" class="sm:col-span-2">
-          <el-input v-model="form.name" placeholder="Nhập tên nhà xe" :disabled="mode === 'view'" />
-        </el-form-item>
-        <el-form-item label="Mã nhà xe" prop="code">
-          <el-input v-model="form.code" placeholder="Ví dụ: BTV-000127" :disabled="mode === 'view'" />
-        </el-form-item>
-        <el-form-item label="Người đại diện" prop="representative">
-          <el-input v-model="form.representative" placeholder="Nhập họ tên" :disabled="mode === 'view'" />
-        </el-form-item>
-        <el-form-item label="Số điện thoại" prop="phone">
-          <el-input v-model="form.phone" placeholder="Nhập số điện thoại" :disabled="mode === 'view'" />
-        </el-form-item>
-        <el-form-item label="Tỉnh / thành phố" prop="province">
-          <el-input v-model="form.province" placeholder="Nhập tỉnh/thành phố" :disabled="mode === 'view'" />
-        </el-form-item>
-        <el-form-item label="Số lượng xe" prop="buses">
-          <el-input-number v-model="form.buses" :min="0" class="!w-full" :disabled="mode === 'view'" />
-        </el-form-item>
-        <el-form-item label="Gói dịch vụ" prop="plan">
-          <el-select v-model="form.plan" class="w-full" :disabled="mode === 'view'">
-            <el-option label="Trial" value="Trial" />
-            <el-option label="Standard" value="Standard" />
-            <el-option label="Premium" value="Premium" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="Trạng thái" prop="status" class="sm:col-span-2">
-          <el-select v-model="form.status" class="w-full" :disabled="mode === 'view'">
-            <el-option label="Đang hoạt động" value="Đang hoạt động" />
-            <el-option label="Chờ kích hoạt" value="Chờ kích hoạt" />
-            <el-option label="Tạm khóa" value="Tạm khóa" />
-          </el-select>
-        </el-form-item>
-      </div>
+    <el-form
+      ref="formRef"
+      :model="form"
+      :rules="rules"
+      :disabled="isView || submitting"
+      label-position="top"
+      class="max-h-[70vh] overflow-y-auto overflow-x-hidden pr-2"
+      @submit.prevent="submit"
+    >
+      <section v-for="(section, index) in sections" :key="section.title">
+        <h3 class="mb-3 text-base font-semibold">{{ section.title }}</h3>
+        <div class="grid gap-x-5 sm:grid-cols-2">
+          <el-form-item v-if="index === 0" label="Loại đơn vị" prop="organization_type" class="sm:col-span-2">
+            <el-select v-model="form.organization_type" class="w-full" placeholder="Chọn loại đơn vị" clearable>
+              <el-option v-for="item in organizationTypes" :key="item.value" v-bind="item" />
+            </el-select>
+          </el-form-item>
+
+          <el-form-item
+            v-for="field in section.fields"
+            :key="field.prop"
+            :label="field.label"
+            :prop="field.prop"
+            :class="{ 'sm:col-span-2': field.full }"
+          >
+            <el-input
+              v-model="form[field.prop]"
+              :type="field.textarea ? 'textarea' : 'text'"
+              :maxlength="field.max"
+              :show-word-limit="field.textarea && !isView"
+              :placeholder="isView ? '—' : `Nhập ${field.label.toLowerCase()}`"
+            />
+          </el-form-item>
+        </div>
+      </section>
+
+      <el-form-item label="Trạng thái" prop="is_active">
+        <el-switch v-model="form.is_active" active-text="Đang hoạt động" inactive-text="Chưa kích hoạt" />
+      </el-form-item>
+
+      <el-descriptions v-if="isView && company" title="Thông tin hệ thống" :column="1" border>
+        <el-descriptions-item label="UUID">{{ company.uuid || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="Ngày tạo">{{ formatDate(company.created_at) }}</el-descriptions-item>
+        <el-descriptions-item label="Cập nhật lần cuối">{{ formatDate(company.updated_at) }}</el-descriptions-item>
+      </el-descriptions>
     </el-form>
 
     <template #footer>
       <div class="flex justify-end gap-2">
-        <el-button @click="close">{{ mode === 'view' ? 'Đóng' : 'Hủy' }}</el-button>
-        <el-button v-if="mode !== 'view'" type="primary" @click="submit">
+        <el-button :disabled="submitting" @click="close">{{ isView ? 'Đóng' : 'Hủy' }}</el-button>
+        <el-button v-if="!isView" type="primary" :loading="submitting" @click="submit">
           {{ mode === 'create' ? 'Thêm nhà xe' : 'Lưu thay đổi' }}
         </el-button>
       </div>
